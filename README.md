@@ -68,6 +68,36 @@ To share data with others:
    git push -u origin main
    ```
 
+## Move to a new GitHub repo (or new account)
+
+To push this project to a **new** GitHub repo (e.g. under a different account), keep your existing commits and only change where `origin` points:
+
+1. **Create the new repo on GitHub** (while logged into the **new** account):  
+   [github.com/new](https://github.com/new) → name it (e.g. `nhtsaavtracker`) → **do not** add a README or .gitignore → **Create repository**.
+
+2. **In your project folder**, switch the remote to the new repo and push (use the new account’s username and repo name):
+   ```bash
+   cd /path/to/nhtsaavtracker
+   git remote set-url origin https://github.com/NEW_USERNAME/NEW_REPO.git
+   git push -u origin main
+   ```
+   Or with SSH:
+   ```bash
+   git remote set-url origin git@github.com:NEW_USERNAME/NEW_REPO.git
+   git push -u origin main
+   ```
+
+3. **Sign in as the new account** when Git asks (HTTPS: use a [Personal Access Token](https://github.com/settings/tokens) for the **new** account as the password; SSH: use an SSH key [added to the new account](https://github.com/settings/keys)).
+
+4. **Optional:** To remove the old repo from the remote list entirely and add the new one by name:
+   ```bash
+   git remote remove origin
+   git remote add origin https://github.com/NEW_USERNAME/NEW_REPO.git
+   git push -u origin main
+   ```
+
+After this, `git push` and `git pull` use the new repo. If the app is deployed (e.g. Render), reconnect the service to the new repo in the hosting dashboard.
+
 ## Deploy online (open it in a browser via a URL)
 
 To host the app so anyone can open it at a link (e.g. `https://your-app.onrender.com`), use a free hosting service.
