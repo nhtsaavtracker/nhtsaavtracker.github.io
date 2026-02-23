@@ -31,7 +31,25 @@ To share data with others:
 2. Commit and push the **`data/`** folder (including `nhtsa-ads-incidents.csv` and `last-pull-date.txt`).
 3. Others can pull the repo and run the server; they’ll see the same data from the repo until someone runs a new successful pull and commits again.
 
-## Push to an online repo (e.g. GitHub)
+## Pushing changes to GitHub (workflow)
+
+Pushing is **not** automatic. After you edit the code (or data), run these in the project folder to update GitHub:
+
+```bash
+cd /path/to/nhtsaavtracker
+git status                    # optional: see what changed
+git add .                     # stage all changes (or git add <file> for specific files)
+git commit -m "Short note describing the change"
+git push
+```
+
+- **`git add .`** – stages every changed file. Use `git add index.html` (etc.) to stage only certain files.
+- **`git commit -m "..."`** – saves a snapshot with your message. You must commit before pushing.
+- **`git push`** – uploads your commits to GitHub. Nothing is sent to GitHub until you run this.
+
+If you use an IDE (e.g. VS Code, Cursor), you can use its Source Control / Git UI to stage, commit, and push instead of the terminal. Deployments (e.g. Render) often **auto-deploy** when you push to the connected branch (e.g. `main`), but the push itself is always something you trigger.
+
+## Push to an online repo (e.g. GitHub) — first-time setup
 
 1. **Initialize git and make the first commit** (if you haven’t already):
    ```bash

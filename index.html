@@ -46,6 +46,7 @@
       border-radius: 8px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.1);
     }
+    .chart-wrap #chartHalfLeft { position: relative; }
     .chart-wrap .chart-placeholder {
       position: absolute;
       inset: 0;
@@ -55,16 +56,58 @@
       background: #e8e8e8;
       color: #888;
       font-size: 1rem;
-      border-radius: 8px;
+      border-radius: 4px;
       pointer-events: none;
     }
     .chart-wrap .chart-placeholder.hidden { display: none; }
-    .chart-wrap .chart-container {
+    .chart-wrap #chartHalfLeft canvas { position: absolute; inset: 0; }
+    .chart-wrap .chart-row {
+      display: flex;
       position: absolute;
       inset: 0;
       padding: 12px;
+      gap: 12px;
     }
-    .chart-wrap .chart-container canvas { display: block; width: 100% !important; height: 100% !important; }
+    .chart-wrap .chart-half {
+      flex: 0 0 50%;
+      position: relative;
+      min-height: 0;
+    }
+    .chart-wrap .chart-half canvas { display: block; width: 100% !important; height: 100% !important; }
+    .chart-wrap .right-chart-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      height: 100%;
+    }
+    .chart-wrap .right-chart-title {
+      text-align: center;
+      font-size: 1rem;
+      font-weight: 600;
+      padding: 0 0 8px 0;
+      flex-shrink: 0;
+    }
+    .chart-wrap .right-chart-body {
+      display: flex;
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+      align-items: stretch;
+    }
+    .chart-wrap .right-chart-body .chart-half { flex: 1; min-width: 0; }
+    .chart-wrap .miles-fields {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      justify-content: center;
+      padding: 8px 0;
+    }
+    .chart-wrap .miles-fields label { font-size: 0.8rem; color: #555; }
+    .chart-wrap .miles-fields input { width: 10rem; padding: 4px 6px; font-size: 0.9rem; }
+    .chart-wrap .miles-fields input[type="number"]::-webkit-inner-spin-button,
+    .chart-wrap .miles-fields input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .chart-wrap .miles-fields input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
     button {
       font-size: 1rem;
       padding: 0.6rem 1.2rem;
@@ -108,6 +151,48 @@
     }
     tr:hover { background: #fafafa; }
     .empty { color: #888; font-style: italic; padding: 2rem; }
+    .struck-object-cell { cursor: pointer; text-decoration: underline; color: #0066cc; }
+    .struck-object-cell:hover { color: #0052a3; }
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal-box {
+      background: white;
+      border-radius: 8px;
+      max-width: 560px;
+      width: 100%;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+    .modal-title { padding: 1rem 1.25rem; border-bottom: 1px solid #eee; font-weight: 600; }
+    .modal-body {
+      padding: 1rem 1.25rem;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+    .modal-footer { padding: 0.75rem 1.25rem; border-top: 1px solid #eee; text-align: right; }
+    .modal-footer button {
+      padding: 0.4rem 1rem;
+      cursor: pointer;
+      background: #0066cc;
+      color: white;
+      border: none;
+      border-radius: 4px;
+    }
+    .modal-footer button:hover { background: #0052a3; }
   </style>
 </head>
 <body>
@@ -132,12 +217,37 @@
     </span>
   </div>
   <div class="chart-wrap" id="chartWrap" style="display: none;">
-    <div class="chart-placeholder" id="chartPlaceholder">Select a Reporting Entity</div>
-    <div class="chart-container" id="chartContainer" style="display: none;">
-      <canvas id="chartCanvas"></canvas>
+    <div class="chart-row" id="chartRow">
+      <div class="chart-half" id="chartHalfLeft">
+        <div class="chart-placeholder" id="chartPlaceholder">Select a Reporting Entity</div>
+        <canvas id="chartCanvas" style="display: none;"></canvas>
+      </div>
+      <div class="chart-half" id="chartHalfRight">
+        <div class="right-chart-wrap">
+          <div class="right-chart-title" id="rightChartTitle">Tesla vs. Waymo: Est. Miles per Incident</div>
+          <div class="right-chart-body">
+            <div class="chart-half">
+              <canvas id="barChartCanvas"></canvas>
+            </div>
+            <div class="miles-fields">
+            <label for="waymoMiles">Est. Waymo Monthly Miles</label>
+            <input type="number" id="waymoMiles" value="10000000" min="0" step="1000">
+            <label for="teslaMiles">Est. Tesla Monthly Miles</label>
+            <input type="number" id="teslaMiles" value="50000" min="0" step="1000">
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <div id="narrativeModal" class="modal-overlay" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-labelledby="narrativeModalTitle" aria-modal="true">
+      <div id="narrativeModalTitle" class="modal-title">Narrative</div>
+      <div id="narrativeModalBody" class="modal-body"></div>
+      <div class="modal-footer"><button type="button" id="narrativeModalClose">Close</button></div>
+    </div>
+  </div>
   <div class="table-wrap">
     <table id="table" aria-label="NHTSA ADS incident reports">
       <thead>
@@ -145,12 +255,11 @@
           <th>Incident Date</th>
           <th>Reporting Entity</th>
           <th>Make</th>
-          <th>Crash With</th>
-          <th>SV Pre-Crash Movement</th>
+          <th>Struck Object (Click for Narrative)</th>
         </tr>
       </thead>
       <tbody id="tbody">
-        <tr><td colspan="5" class="empty">Click “Pull Latest NHTSA Data” to load incidents.</td></tr>
+        <tr><td colspan="4" class="empty">Click “Pull Latest NHTSA Data” to load incidents.</td></tr>
       </tbody>
     </table>
   </div>
@@ -167,11 +276,13 @@
     const lastPullText = document.getElementById('lastPullText');
     const chartWrap = document.getElementById('chartWrap');
     const chartPlaceholder = document.getElementById('chartPlaceholder');
-    const chartContainer = document.getElementById('chartContainer');
+    const chartRow = document.getElementById('chartRow');
     const chartCanvas = document.getElementById('chartCanvas');
+    const barChartCanvas = document.getElementById('barChartCanvas');
 
     let incidentData = null;
     let incidentChart = null;
+    let barChart = null;
 
     const STORAGE_KEY_CSV = 'nhtsa_ads_csv';
     const STORAGE_KEY_DATE = 'nhtsa_ads_last_pull';
@@ -229,27 +340,34 @@
     }
 
     async function loadFromRepo() {
-      try {
-        const controller = new AbortController();
-        const id = setTimeout(() => controller.abort(), 5000);
-        const r = await fetch(REPO_CSV_URL, { signal: controller.signal });
-        clearTimeout(id);
-        if (!r.ok) return false;
-        const csv = await r.text();
-        let dateStr = null;
+      const urlsToTry = [REPO_CSV_URL];
+      if (REPO_CSV_URL.startsWith('/')) urlsToTry.push('data/nhtsa-ads-incidents.csv');
+      for (const csvUrl of urlsToTry) {
         try {
-          const rd = await fetch(REPO_DATE_URL, { signal: controller.signal });
-          if (rd.ok) dateStr = (await rd.text()).trim();
-        } catch (_) {}
-        if (!loadCsvAndShow(csv, dateStr || null)) return false;
-        try {
-          localStorage.setItem(STORAGE_KEY_CSV, csv);
-          localStorage.setItem(STORAGE_KEY_DATE, dateStr || new Date().toISOString().slice(0, 10));
-        } catch (_) {}
-        return true;
-      } catch (_) {
-        return false;
+          const controller = new AbortController();
+          const id = setTimeout(() => controller.abort(), 8000);
+          const r = await fetch(csvUrl, { signal: controller.signal });
+          clearTimeout(id);
+          if (!r.ok) continue;
+          const csv = await r.text();
+          if (!csv || csv.length < 100) continue;
+          let dateStr = null;
+          const dateUrl = csvUrl.includes('/data/') ? 'data/last-pull-date.txt' : REPO_DATE_URL;
+          try {
+            const rd = await fetch(dateUrl, { signal: controller.signal });
+            if (rd.ok) dateStr = (await rd.text()).trim();
+          } catch (_) {}
+          if (!loadCsvAndShow(csv, dateStr || null)) continue;
+          try {
+            localStorage.setItem(STORAGE_KEY_CSV, csv);
+            localStorage.setItem(STORAGE_KEY_DATE, dateStr || new Date().toISOString().slice(0, 10));
+          } catch (_) {}
+          return true;
+        } catch (_) {
+          continue;
+        }
       }
+      return false;
     }
 
     async function saveCsvToRepo(csvText) {
@@ -352,7 +470,8 @@
       const entityIdx = findCol(header, 'Reporting Entity');
       const makeIdx = findCol(header, 'Make');
       const crashWithIdx = findCol(header, 'Crash With');
-      const svPreCrashIdx = findCol(header, 'SV Pre-Crash Movement');
+      let narrativeIdx = header.findIndex(h => h.trim() === 'Narrative');
+      if (narrativeIdx < 0) narrativeIdx = findCol(header, 'Narrative');
 
       const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
       const dataRows = rows.slice(1);
@@ -365,7 +484,7 @@
 
       incidentData = {
         rows: sorted,
-        dateIdx, entityIdx, makeIdx, crashWithIdx, svPreCrashIdx
+        dateIdx, entityIdx, makeIdx, crashWithIdx, narrativeIdx
       };
 
       const entities = [...new Set(sorted.map(r => getVal(r, entityIdx) || '(blank)'))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
@@ -423,18 +542,103 @@
       return months[m] + ' ' + y;
     }
 
+    function getMostRecentMonthKey() {
+      if (!incidentData) return null;
+      const { rows, dateIdx } = incidentData;
+      const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
+      let maxKey = null;
+      for (const row of rows) {
+        const k = monthKey(getVal(row, dateIdx));
+        if (k != null && (maxKey == null || k > maxKey)) maxKey = k;
+      }
+      return maxKey;
+    }
+
+    function getMilesPerIncidentBarData() {
+      if (!incidentData) return { labels: ['Waymo', 'Tesla'], data: [0, 0], monthLabel: '' };
+      const { rows, dateIdx, entityIdx } = incidentData;
+      const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
+      const mostRecent = getMostRecentMonthKey();
+      if (mostRecent == null) return { labels: ['Waymo', 'Tesla'], data: [0, 0], monthLabel: '' };
+      let waymoCount = 0, teslaCount = 0;
+      for (const row of rows) {
+        const k = monthKey(getVal(row, dateIdx));
+        if (k !== mostRecent) continue;
+        const entity = (getVal(row, entityIdx) || '').toLowerCase();
+        if (entity.includes('waymo')) waymoCount++;
+        if (entity.includes('tesla')) teslaCount++;
+      }
+      const waymoInput = document.getElementById('waymoMiles');
+      const teslaInput = document.getElementById('teslaMiles');
+      const waymoMiles = (waymoInput ? parseFloat(waymoInput.value) : NaN) || 10000000;
+      const teslaMiles = (teslaInput ? parseFloat(teslaInput.value) : NaN) || 50000;
+      const waymoMpi = waymoCount > 0 ? waymoMiles / waymoCount : 0;
+      const teslaMpi = teslaCount > 0 ? teslaMiles / teslaCount : 0;
+      return {
+        labels: ['Waymo', 'Tesla'],
+        data: [Math.round(waymoMpi), Math.round(teslaMpi)],
+        monthLabel: monthLabel(mostRecent)
+      };
+    }
+
+    function updateBarChart() {
+      if (!incidentData || typeof Chart === 'undefined' || !barChartCanvas) return;
+      const { labels, data, monthLabel: ml } = getMilesPerIncidentBarData();
+      const title = ml ? 'Tesla vs. Waymo: Est. Miles per Incident in ' + ml : 'Tesla vs. Waymo: Est. Miles per Incident';
+      const titleEl = document.getElementById('rightChartTitle');
+      if (titleEl) titleEl.textContent = title;
+      if (barChart) {
+        barChart.data.labels = labels;
+        barChart.data.datasets[0].data = data;
+        barChart.update();
+      } else {
+        barChart = new Chart(barChartCanvas, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Est. Miles per Incident',
+              data,
+              backgroundColor: ['rgba(0, 102, 204, 0.7)', 'rgba(204, 102, 0, 0.7)'],
+              borderColor: ['#0066cc', '#cc6600'],
+              borderWidth: 1
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              title: { display: false }
+            },
+            scales: {
+              x: { title: { display: false } },
+              y: {
+                beginAtZero: true,
+                title: { display: false },
+                ticks: { stepSize: 10000 }
+              }
+            }
+          }
+        });
+      }
+    }
+
     function updateChart() {
       if (!incidentData || !chartPlaceholder || !chartCanvas) return;
       const entityVal = filterEntity.value;
+
       if (!entityVal) {
         chartPlaceholder.classList.remove('hidden');
-        if (chartContainer) chartContainer.style.display = 'none';
+        chartCanvas.style.display = 'none';
         if (incidentChart) {
           incidentChart.destroy();
           incidentChart = null;
         }
+        updateBarChart();
         return;
       }
+
       const { dateIdx } = incidentData;
       const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
       const filtered = getFilteredRows();
@@ -448,17 +652,15 @@
       const data = sortedKeys.map(k => byMonth.get(k));
 
       chartPlaceholder.classList.add('hidden');
-      if (chartContainer) chartContainer.style.display = 'block';
+      chartCanvas.style.display = 'block';
 
+      const lineTitle = entityVal + ' Total Number of Incidents';
       if (incidentChart) {
         incidentChart.data.labels = labels;
         incidentChart.data.datasets[0].data = data;
+        incidentChart.options.plugins.title.text = lineTitle;
         incidentChart.update();
-        return;
-      }
-      if (typeof Chart === 'undefined' || !chartCanvas) return;
-      const drawChart = () => {
-        if (incidentChart) return;
+      } else if (typeof Chart !== 'undefined' && chartCanvas) {
         incidentChart = new Chart(chartCanvas, {
           type: 'line',
           data: {
@@ -479,25 +681,21 @@
             maintainAspectRatio: false,
             plugins: {
               legend: { display: false },
-              title: {
-                display: true,
-                text: 'Total Number of Incidents'
-              }
+              title: { display: true, text: lineTitle }
             },
             scales: {
-              x: {
-                title: { display: true, text: 'Month' }
-              },
+              x: { title: { display: true, text: 'Month' } },
               y: {
                 beginAtZero: true,
-                title: { display: true, text: 'Number of incidents' },
+                title: { display: false },
                 ticks: { stepSize: 1 }
               }
             }
           }
         });
-      };
-      requestAnimationFrame(() => requestAnimationFrame(drawChart));
+      }
+
+      updateBarChart();
     }
 
     filterEntity.addEventListener('change', () => {
@@ -509,10 +707,32 @@
       updateChart();
       applyFilters();
     });
+    const waymoMilesEl = document.getElementById('waymoMiles');
+    const teslaMilesEl = document.getElementById('teslaMiles');
+    if (waymoMilesEl) waymoMilesEl.addEventListener('input', updateBarChart);
+    if (waymoMilesEl) waymoMilesEl.addEventListener('change', updateBarChart);
+    if (teslaMilesEl) teslaMilesEl.addEventListener('input', updateBarChart);
+    if (teslaMilesEl) teslaMilesEl.addEventListener('change', updateBarChart);
+
+    function showNarrativeModal(narrative) {
+      const overlay = document.getElementById('narrativeModal');
+      const body = document.getElementById('narrativeModalBody');
+      if (!overlay || !body) return;
+      body.textContent = narrative || '(No narrative)';
+      overlay.classList.add('show');
+      overlay.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeNarrativeModal() {
+      const overlay = document.getElementById('narrativeModal');
+      if (!overlay) return;
+      overlay.classList.remove('show');
+      overlay.setAttribute('aria-hidden', 'true');
+    }
 
     function applyFilters() {
       if (!incidentData) return;
-      const { dateIdx, entityIdx, makeIdx, crashWithIdx, svPreCrashIdx } = incidentData;
+      const { dateIdx, entityIdx, makeIdx, crashWithIdx, narrativeIdx } = incidentData;
       const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
       const filtered = getFilteredRows();
       const sorted = filtered.slice().sort((a, b) => {
@@ -525,15 +745,25 @@
       for (const row of sorted) {
         const tr = document.createElement('tr');
         const g = (r, i) => (i >= 0 ? (r[i] || '').trim() : '');
+        const struckObj = g(row, crashWithIdx);
+        const narrative = g(row, narrativeIdx);
         tr.innerHTML =
           '<td>' + escapeHtml(g(row, dateIdx)) + '</td>' +
           '<td>' + escapeHtml(g(row, entityIdx)) + '</td>' +
           '<td>' + escapeHtml(g(row, makeIdx)) + '</td>' +
-          '<td>' + escapeHtml(g(row, crashWithIdx)) + '</td>' +
-          '<td>' + escapeHtml(g(row, svPreCrashIdx)) + '</td>';
+          '<td class="struck-object-cell" role="button" tabindex="0">' + escapeHtml(struckObj || '—') + '</td>';
+        const struckCell = tr.querySelector('.struck-object-cell');
+        struckCell.addEventListener('click', () => showNarrativeModal(narrative));
+        struckCell.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showNarrativeModal(narrative); } });
         tbody.appendChild(tr);
       }
     }
+
+    document.getElementById('narrativeModalClose').addEventListener('click', closeNarrativeModal);
+    document.getElementById('narrativeModal').addEventListener('click', (e) => {
+      if (e.target.id === 'narrativeModal') closeNarrativeModal();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNarrativeModal(); });
 
     function escapeHtml(s) {
       const div = document.createElement('div');
@@ -591,7 +821,7 @@
           else if (loadFromStoredCsv()) setStatus('New pull had no data. Showing last saved data.');
           else {
             setStatus('Error: No data in CSV.', true);
-            tbody.innerHTML = '<tr><td colspan="5" class="empty">No data. Try again later.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" class="empty">No data. Try again later.</td></tr>';
           }
         }
       } else {
@@ -599,7 +829,7 @@
         else if (loadFromStoredCsv()) setStatus('Pull failed. Showing last saved data.');
         else {
           setStatus('Error: Could not pull data and no saved data available. Run "node server.js" in the project folder, then open http://localhost:3000 to use the saved CSV from the repo.', true);
-          tbody.innerHTML = '<tr><td colspan="5" class="empty">No data. Run the server (node server.js) and open http://localhost:3000 to load the repo CSV.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="4" class="empty">No data. Run the server (node server.js) and open http://localhost:3000 to load the repo CSV.</td></tr>';
         }
       }
       pullBtn.disabled = false;
