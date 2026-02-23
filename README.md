@@ -44,11 +44,53 @@ To share data with others:
 2. **Create a new repo on GitHub** (or GitLab, etc.):  
    Go to [github.com/new](https://github.com/new), create a repository (e.g. `nhtsaavtracker`), and **do not** add a README or .gitignore (you already have them).
 
-3. **Add the remote and push** (replace `YOUR_USERNAME` and `YOUR_REPO` with your repo path):
+3. **Add the remote and push** (replace `YOUR_USERNAME` and `YOUR_REPO` with your repo path).
+
+   GitHub does **not** accept your account password for Git. Use one of these:
+
+   **Option A – Personal Access Token (HTTPS)**  
+   1. On GitHub: **Settings → Developer settings → Personal access tokens → Tokens (classic)** → Generate new token.  
+   2. Give it a name, check **repo**, then Generate. Copy the token (you won’t see it again).  
+   3. Use the token as the password when Git asks:
    ```bash
    git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
    git branch -M main
    git push -u origin main
    ```
+   When prompted for **Password**, paste the token (not your GitHub password).
 
-4. **Optional – deploy**: You can later host the app (e.g. on Railway, Render, or a small VPS) by running `node server.js` and pointing the service at this repo.
+   **Option B – SSH (no password prompt after setup)**  
+   1. [Add an SSH key to your GitHub account](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account) if you haven’t.  
+   2. Use the SSH remote instead:
+   ```bash
+   git remote add origin git@github.com:YOUR_USERNAME/YOUR_REPO.git
+   git branch -M main
+   git push -u origin main
+   ```
+
+## Deploy online (open it in a browser via a URL)
+
+To host the app so anyone can open it at a link (e.g. `https://your-app.onrender.com`), use a free hosting service.
+
+### Option 1: Render (free tier)
+
+1. Go to **[render.com](https://render.com)** and sign up (or log in with GitHub).
+2. Click **New +** → **Web Service**.
+3. Connect your GitHub account if needed, then select your **nhtsaavtracker** repo.
+4. Configure:
+   - **Name:** e.g. `nhtsaavtracker`
+   - **Runtime:** Node
+   - **Build Command:** leave empty (or `npm install` if you add a package.json later)
+   - **Start Command:** `node server.js`
+   - **Instance type:** Free
+5. Click **Create Web Service**. Render will build and deploy. When it’s done, you’ll get a URL like `https://nhtsaavtracker.onrender.com`.
+6. Open that URL in your browser. The app will load the CSV from the repo; use **Pull Latest NHTSA Data** to refresh when you want.
+
+**Note:** On the free tier the app may spin down after inactivity; the first visit after a while can take a few seconds to wake up.
+
+### Option 2: Railway
+
+1. Go to **[railway.app](https://railway.app)** and sign up with GitHub.
+2. **New Project** → **Deploy from GitHub repo** → choose **nhtsaavtracker**.
+3. After the repo is linked, open **Settings** for the service, add a **Start Command**: `node server.js`.
+4. Under **Settings** → **Networking** → **Generate Domain** to get a public URL. Open it in your browser.

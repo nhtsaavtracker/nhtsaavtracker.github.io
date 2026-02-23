@@ -2,7 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const CSV_URL = 'https://static.nhtsa.gov/odi/ffdd/sgo-2021-01/SGO-2021-01_Incident_Reports_ADS.csv';
 const DATA_DIR = path.join(__dirname, 'data');
 const REPO_CSV_PATH = path.join(DATA_DIR, 'nhtsa-ads-incidents.csv');
