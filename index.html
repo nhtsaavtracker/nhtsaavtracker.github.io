@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NHTSA Autonomous Vehicle Incident Tracker</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      background: #f5f5f5;
+    }
+    h1 {
+      margin-top: 0;
+      color: #1a1a1a;
+    }
+    .controls {
+      margin-bottom: 1rem;
+    }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem 1.5rem;
+      margin-bottom: 1rem;
+      align-items: center;
+    }
+    .filters label { font-size: 0.9rem; color: #555; }
+    .filters select {
+      font-size: 0.9rem;
+      padding: 0.4rem 0.6rem;
+      min-width: 160px;
+      margin-left: 0.25rem;
+    }
+    .filters select:disabled {
+      opacity: 0.7;
+      cursor: not-allowed;
+    }
+    .chart-wrap {
+      position: relative;
+      height: 280px;
+      margin-bottom: 1.5rem;
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .chart-wrap .chart-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #e8e8e8;
+      color: #888;
+      font-size: 1rem;
+      border-radius: 8px;
+      pointer-events: none;
+    }
+    .chart-wrap .chart-placeholder.hidden { display: none; }
+    .chart-wrap .chart-container {
+      position: absolute;
+      inset: 0;
+      padding: 12px;
+    }
+    .chart-wrap .chart-container canvas { display: block; width: 100% !important; height: 100% !important; }
+    button {
+      font-size: 1rem;
+      padding: 0.6rem 1.2rem;
+      cursor: pointer;
+      background: #0066cc;
+      color: white;
+      border: none;
+      border-radius: 6px;
+    }
+    button:hover { background: #0052a3; }
+    button:disabled {
+      background: #999;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 0.5rem;
+      font-size: 0.9rem;
+      color: #555;
+    }
+    .status.error { color: #c00; }
+    .last-pull { margin-left: 0.75rem; font-size: 0.9rem; color: #555; }
+    .table-wrap {
+      overflow-x: auto;
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.8rem;
+      border-bottom: 1px solid #eee;
+    }
+    th {
+      background: #f8f8f8;
+      font-weight: 600;
+      color: #333;
+    }
+    tr:hover { background: #fafafa; }
+    .empty { color: #888; font-style: italic; padding: 2rem; }
+  </style>
+</head>
+<body>
+  <h1>NHTSA Autonomous Vehicle Incident Tracker</h1>
+  <div class="controls">
+    <button type="button" id="pullBtn">Pull Latest NHTSA Data</button>
+    <span id="lastPullText" class="last-pull" aria-live="polite"></span>
+    <div class="status" id="status" aria-live="polite"></div>
+  </div>
+  <div class="filters" id="filters" style="display: none;">
+    <span>
+      <label for="filterEntity">Reporting Entity</label>
+      <select id="filterEntity" aria-label="Filter by reporting entity">
+        <option value="">All</option>
+      </select>
+    </span>
+    <span>
+      <label for="filterMake">Make</label>
+      <select id="filterMake" aria-label="Filter by make">
+        <option value="">All</option>
+      </select>
+    </span>
+  </div>
+  <div class="chart-wrap" id="chartWrap" style="display: none;">
+    <div class="chart-placeholder" id="chartPlaceholder">Select a Reporting Entity</div>
+    <div class="chart-container" id="chartContainer" style="display: none;">
+      <canvas id="chartCanvas"></canvas>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <div class="table-wrap">
+    <table id="table" aria-label="NHTSA ADS incident reports">
+      <thead>
+        <tr>
+          <th>Incident Date</th>
+          <th>Reporting Entity</th>
+          <th>Make</th>
+          <th>Crash With</th>
+          <th>SV Pre-Crash Movement</th>
+        </tr>
+      </thead>
+      <tbody id="tbody">
+        <tr><td colspan="5" class="empty">Click “Pull Latest NHTSA Data” to load incidents.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    const CSV_URL = 'https://static.nhtsa.gov/odi/ffdd/sgo-2021-01/SGO-2021-01_Incident_Reports_ADS.csv';
+    const API_URL = '/api/nhtsa-ads.csv';
+    const pullBtn = document.getElementById('pullBtn');
+    const statusEl = document.getElementById('status');
+    const filtersEl = document.getElementById('filters');
+    const filterEntity = document.getElementById('filterEntity');
+    const filterMake = document.getElementById('filterMake');
+    const tbody = document.getElementById('tbody');
+    const lastPullText = document.getElementById('lastPullText');
+    const chartWrap = document.getElementById('chartWrap');
+    const chartPlaceholder = document.getElementById('chartPlaceholder');
+    const chartContainer = document.getElementById('chartContainer');
+    const chartCanvas = document.getElementById('chartCanvas');
+
+    let incidentData = null;
+    let incidentChart = null;
+
+    const STORAGE_KEY_CSV = 'nhtsa_ads_csv';
+    const STORAGE_KEY_DATE = 'nhtsa_ads_last_pull';
+    const REPO_CSV_URL = (typeof location !== 'undefined' && location.origin && location.origin.startsWith('http'))
+      ? location.origin + '/data/nhtsa-ads-incidents.csv'
+      : '/data/nhtsa-ads-incidents.csv';
+    const REPO_DATE_URL = (typeof location !== 'undefined' && location.origin && location.origin.startsWith('http'))
+      ? location.origin + '/data/last-pull-date.txt'
+      : '/data/last-pull-date.txt';
+    const SAVE_REPO_URL = (typeof location !== 'undefined' && location.origin && location.origin.startsWith('http'))
+      ? location.origin + '/api/save-nhtsa-csv'
+      : '/api/save-nhtsa-csv';
+
+    function saveCsvAndDate(csvText) {
+      try {
+        localStorage.setItem(STORAGE_KEY_CSV, csvText);
+        localStorage.setItem(STORAGE_KEY_DATE, new Date().toISOString().slice(0, 10));
+      } catch (_) {}
+    }
+
+    function getStoredCsv() {
+      try {
+        return localStorage.getItem(STORAGE_KEY_CSV);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function getStoredDate() {
+      try {
+        return localStorage.getItem(STORAGE_KEY_DATE);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function setLastPullLabel(dateStr) {
+      lastPullText.textContent = dateStr ? 'Data last pulled as of ' + dateStr : '';
+    }
+
+    function loadCsvAndShow(csvText, dateStr) {
+      if (!csvText) return false;
+      const rows = parseCSV(csvText);
+      if (rows.length < 2) return false;
+      buildIncidentTable(rows);
+      setLastPullLabel(dateStr || getStoredDate());
+      return true;
+    }
+
+    function loadFromStoredCsv() {
+      const csv = getStoredCsv();
+      const dateStr = getStoredDate();
+      if (!csv || !dateStr) return false;
+      return loadCsvAndShow(csv, dateStr);
+    }
+
+    async function loadFromRepo() {
+      try {
+        const controller = new AbortController();
+        const id = setTimeout(() => controller.abort(), 5000);
+        const r = await fetch(REPO_CSV_URL, { signal: controller.signal });
+        clearTimeout(id);
+        if (!r.ok) return false;
+        const csv = await r.text();
+        let dateStr = null;
+        try {
+          const rd = await fetch(REPO_DATE_URL, { signal: controller.signal });
+          if (rd.ok) dateStr = (await rd.text()).trim();
+        } catch (_) {}
+        if (!loadCsvAndShow(csv, dateStr || null)) return false;
+        try {
+          localStorage.setItem(STORAGE_KEY_CSV, csv);
+          localStorage.setItem(STORAGE_KEY_DATE, dateStr || new Date().toISOString().slice(0, 10));
+        } catch (_) {}
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function saveCsvToRepo(csvText) {
+      try {
+        const r = await fetch(SAVE_REPO_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/csv' },
+          body: csvText
+        });
+        if (!r.ok) return null;
+        const j = await r.json();
+        return j.date || null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function setStatus(msg, isError) {
+      statusEl.textContent = msg;
+      statusEl.className = 'status' + (isError ? ' error' : '');
+    }
+
+    function parseCSV(text) {
+      const rows = [];
+      let cur = '';
+      let row = [];
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '"') {
+          inQuotes = !inQuotes;
+          continue;
+        }
+        if (!inQuotes) {
+          if (ch === ',') {
+            row.push(cur);
+            cur = '';
+            continue;
+          }
+          if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && text[i + 1] === '\n') i++;
+            row.push(cur);
+            if (row.some(cell => cell !== '')) rows.push(row);
+            row = [];
+            cur = '';
+            continue;
+          }
+        }
+        cur += ch;
+      }
+      if (cur !== '' || row.length > 0) {
+        row.push(cur);
+        if (row.some(cell => cell !== '')) rows.push(row);
+      }
+      return rows;
+    }
+
+    function findCol(header, name) {
+      const r = new RegExp(name.replace(/\s+/g, '\\s*'), 'i');
+      return header.findIndex(h => r.test(h.trim()));
+    }
+
+    const MONTH_NUMS = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11 };
+
+    function parseDate(s) {
+      if (!s || typeof s !== 'string') return null;
+      s = s.trim();
+      if (!s) return null;
+      let t = Date.parse(s);
+      if (!isNaN(t)) return t;
+      const parts = s.split(/[-/\s]+/).filter(Boolean);
+      if (parts.length >= 2) {
+        const last = parts[parts.length - 1];
+        const year = parseInt(last, 10);
+        if (!isNaN(year) && year >= 1900 && year <= 2100) {
+          const first = parts[0].trim();
+          const monthNum = parseInt(first, 10);
+          if (!isNaN(monthNum) && monthNum >= 1 && monthNum <= 12) {
+            return new Date(year, monthNum - 1, 1).getTime();
+          }
+          const m = first.toLowerCase().slice(0, 3);
+          if (MONTH_NUMS[m] !== undefined) {
+            return new Date(year, MONTH_NUMS[m], 1).getTime();
+          }
+        }
+      }
+      const yyyyMm = /^(\d{4})-(\d{1,2})$/.exec(s);
+      if (yyyyMm) {
+        const y = parseInt(yyyyMm[1], 10);
+        const m = parseInt(yyyyMm[2], 10) - 1;
+        if (m >= 0 && m <= 11) return new Date(y, m, 1).getTime();
+      }
+      return null;
+    }
+
+    function buildIncidentTable(rows) {
+      if (rows.length < 2) return;
+      const header = rows[0].map(h => h.trim());
+      const dateIdx = findCol(header, 'Incident Date');
+      const entityIdx = findCol(header, 'Reporting Entity');
+      const makeIdx = findCol(header, 'Make');
+      const crashWithIdx = findCol(header, 'Crash With');
+      const svPreCrashIdx = findCol(header, 'SV Pre-Crash Movement');
+
+      const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
+      const dataRows = rows.slice(1);
+
+      const sorted = dataRows.slice().sort((a, b) => {
+        const ta = parseDate(getVal(a, dateIdx)) ?? 0;
+        const tb = parseDate(getVal(b, dateIdx)) ?? 0;
+        return tb - ta;
+      });
+
+      incidentData = {
+        rows: sorted,
+        dateIdx, entityIdx, makeIdx, crashWithIdx, svPreCrashIdx
+      };
+
+      const entities = [...new Set(sorted.map(r => getVal(r, entityIdx) || '(blank)'))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+      filterEntity.innerHTML = '<option value="">All</option>' + entities.map(e => '<option value="' + escapeHtml(e) + '">' + escapeHtml(e) + '</option>').join('');
+      updateMakeFilter();
+      filtersEl.style.display = 'flex';
+      if (chartWrap) chartWrap.style.display = 'block';
+      updateChart();
+      applyFilters();
+    }
+
+    function updateMakeFilter() {
+      if (!incidentData) return;
+      const entityVal = filterEntity.value;
+      if (!entityVal) {
+        filterMake.disabled = true;
+        filterMake.innerHTML = '<option value="">All</option>';
+        return;
+      }
+      const { rows, entityIdx, makeIdx } = incidentData;
+      const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
+      const makesForEntity = [...new Set(
+        rows.filter(r => (getVal(r, entityIdx) || '(blank)') === entityVal).map(r => getVal(r, makeIdx) || '(blank)')
+      )].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+      filterMake.innerHTML = '<option value="">All</option>' + makesForEntity.map(m => '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + '</option>').join('');
+      filterMake.disabled = makesForEntity.length <= 1;
+    }
+
+    function getFilteredRows() {
+      if (!incidentData) return [];
+      const { rows, entityIdx, makeIdx } = incidentData;
+      const entityVal = filterEntity.value;
+      const makeVal = filterMake.value;
+      return rows.filter(row => {
+        const e = (row[entityIdx] || '').trim() || '(blank)';
+        const m = (row[makeIdx] || '').trim() || '(blank)';
+        if (entityVal && e !== entityVal) return false;
+        if (makeVal && m !== makeVal) return false;
+        return true;
+      });
+    }
+
+    function monthKey(dateStr) {
+      const t = parseDate(dateStr);
+      if (t == null) return null;
+      const d = new Date(t);
+      return d.getFullYear() * 12 + d.getMonth();
+    }
+
+    function monthLabel(key) {
+      const y = Math.floor(key / 12);
+      const m = key % 12;
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return months[m] + ' ' + y;
+    }
+
+    function updateChart() {
+      if (!incidentData || !chartPlaceholder || !chartCanvas) return;
+      const entityVal = filterEntity.value;
+      if (!entityVal) {
+        chartPlaceholder.classList.remove('hidden');
+        if (chartContainer) chartContainer.style.display = 'none';
+        if (incidentChart) {
+          incidentChart.destroy();
+          incidentChart = null;
+        }
+        return;
+      }
+      const { dateIdx } = incidentData;
+      const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
+      const filtered = getFilteredRows();
+      const byMonth = new Map();
+      for (const row of filtered) {
+        const k = monthKey(getVal(row, dateIdx));
+        if (k != null) byMonth.set(k, (byMonth.get(k) || 0) + 1);
+      }
+      const sortedKeys = [...byMonth.keys()].sort((a, b) => a - b);
+      const labels = sortedKeys.map(monthLabel);
+      const data = sortedKeys.map(k => byMonth.get(k));
+
+      chartPlaceholder.classList.add('hidden');
+      if (chartContainer) chartContainer.style.display = 'block';
+
+      if (incidentChart) {
+        incidentChart.data.labels = labels;
+        incidentChart.data.datasets[0].data = data;
+        incidentChart.update();
+        return;
+      }
+      if (typeof Chart === 'undefined' || !chartCanvas) return;
+      const drawChart = () => {
+        if (incidentChart) return;
+        incidentChart = new Chart(chartCanvas, {
+          type: 'line',
+          data: {
+            labels: labels.length ? labels : ['No data'],
+            datasets: [{
+              label: 'Incidents',
+              data: data.length ? data : [0],
+              borderColor: '#0066cc',
+              backgroundColor: 'rgba(0, 102, 204, 0.1)',
+              fill: true,
+              tension: 0.2,
+              pointRadius: labels.length ? 3 : 0,
+              pointHoverRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              title: {
+                display: true,
+                text: 'Total Number of Incidents'
+              }
+            },
+            scales: {
+              x: {
+                title: { display: true, text: 'Month' }
+              },
+              y: {
+                beginAtZero: true,
+                title: { display: true, text: 'Number of incidents' },
+                ticks: { stepSize: 1 }
+              }
+            }
+          }
+        });
+      };
+      requestAnimationFrame(() => requestAnimationFrame(drawChart));
+    }
+
+    filterEntity.addEventListener('change', () => {
+      updateMakeFilter();
+      updateChart();
+      applyFilters();
+    });
+    filterMake.addEventListener('change', () => {
+      updateChart();
+      applyFilters();
+    });
+
+    function applyFilters() {
+      if (!incidentData) return;
+      const { dateIdx, entityIdx, makeIdx, crashWithIdx, svPreCrashIdx } = incidentData;
+      const getVal = (row, idx) => (idx >= 0 ? (row[idx] || '').trim() : '');
+      const filtered = getFilteredRows();
+      const sorted = filtered.slice().sort((a, b) => {
+        const ta = parseDate(getVal(a, dateIdx)) ?? 0;
+        const tb = parseDate(getVal(b, dateIdx)) ?? 0;
+        return tb - ta;
+      });
+
+      tbody.innerHTML = '';
+      for (const row of sorted) {
+        const tr = document.createElement('tr');
+        const g = (r, i) => (i >= 0 ? (r[i] || '').trim() : '');
+        tr.innerHTML =
+          '<td>' + escapeHtml(g(row, dateIdx)) + '</td>' +
+          '<td>' + escapeHtml(g(row, entityIdx)) + '</td>' +
+          '<td>' + escapeHtml(g(row, makeIdx)) + '</td>' +
+          '<td>' + escapeHtml(g(row, crashWithIdx)) + '</td>' +
+          '<td>' + escapeHtml(g(row, svPreCrashIdx)) + '</td>';
+        tbody.appendChild(tr);
+      }
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    const FETCH_TIMEOUT_MS = 2000;
+
+    async function fetchText(url, timeoutMs) {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), timeoutMs ?? FETCH_TIMEOUT_MS);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(id);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      } catch (e) {
+        clearTimeout(id);
+        throw e;
+      }
+    }
+
+    pullBtn.addEventListener('click', async () => {
+      pullBtn.disabled = true;
+      setStatus('Loading…');
+      let text = null;
+      const urls = [
+        API_URL,
+        CSV_URL,
+        'https://api.allorigins.win/raw?url=' + encodeURIComponent(CSV_URL)
+      ];
+      for (let i = 0; i < urls.length; i++) {
+        try {
+          if (i === 1) setStatus('Direct request failed. Trying proxy…');
+          if (i === 2) setStatus('Trying backup proxy…');
+          text = await fetchText(urls[i], FETCH_TIMEOUT_MS);
+          break;
+        } catch (_) {
+          text = null;
+        }
+      }
+      if (text) {
+        const rows = parseCSV(text);
+        if (rows.length >= 2) {
+          saveCsvAndDate(text);
+          buildIncidentTable(rows);
+          const dateStr = new Date().toISOString().slice(0, 10);
+          setLastPullLabel(dateStr);
+          setStatus('Loaded ' + (rows.length - 1) + ' incidents.');
+          const savedDate = await saveCsvToRepo(text);
+          if (savedDate) setLastPullLabel(savedDate);
+        } else {
+          if (await loadFromRepo()) setStatus('New pull had no data. Showing saved data from repo.');
+          else if (loadFromStoredCsv()) setStatus('New pull had no data. Showing last saved data.');
+          else {
+            setStatus('Error: No data in CSV.', true);
+            tbody.innerHTML = '<tr><td colspan="5" class="empty">No data. Try again later.</td></tr>';
+          }
+        }
+      } else {
+        if (await loadFromRepo()) setStatus('Pull failed. Showing saved data from repo.');
+        else if (loadFromStoredCsv()) setStatus('Pull failed. Showing last saved data.');
+        else {
+          setStatus('Error: Could not pull data and no saved data available. Run "node server.js" in the project folder, then open http://localhost:3000 to use the saved CSV from the repo.', true);
+          tbody.innerHTML = '<tr><td colspan="5" class="empty">No data. Run the server (node server.js) and open http://localhost:3000 to load the repo CSV.</td></tr>';
+        }
+      }
+      pullBtn.disabled = false;
+    });
+
+    (async function init() {
+      if (await loadFromRepo()) setStatus('Loaded data from repo. Click the button to pull latest.');
+      else if (loadFromStoredCsv()) setStatus('Loaded saved data. Click the button to pull latest.');
+    })();
+  </script>
+</body>
+</html>
